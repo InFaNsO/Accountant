@@ -141,8 +141,10 @@ def recalculate_client_balance(client_id):
     1. Clear payment_allocations for this client.
     2. Reset every non-cancelled invoice's amount_paid to 0 / status to 'issued'.
     3. Walk payments oldest-first; skip the OB-coverage portion; allocate the rest to
-       the oldest unpaid invoices.
+       the oldest unpaid invoices, and set those invoices' amount_paid from them.
     4. Apply credit opening balance (ob < 0) directly to oldest invoices' amount_paid.
+       This comes last: step 3's refresh counts allocation rows only, so run after
+       it, it wiped the credit from any invoice that also had a payment on it.
     """
     db = get_db()
 
@@ -219,6 +221,9 @@ def recalculate_client_balance(client_id):
             )
             affected.add(inv_id)
 
+    for inv_id in affected:
+        _refresh_invoice_paid(db, inv_id)
+
     # 4 — apply credit OB directly to oldest invoices (no payment record needed)
     if ob_credit > 0.001:
         remaining = ob_credit
@@ -243,9 +248,6 @@ def recalculate_client_balance(client_id):
                 "UPDATE invoices SET amount_paid=?, status=? WHERE id=?",
                 (new_paid, new_status, inv_id),
             )
-
-    for inv_id in affected:
-        _refresh_invoice_paid(db, inv_id)
 
     db.commit()
 

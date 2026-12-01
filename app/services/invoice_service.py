@@ -113,57 +113,6 @@ def get_invoice_payments(invoice_id):
     ).fetchall()
 
 
-def _apply_company_ob_credit(db, client_id, company_id, invoice_id, issue_date):
-    """
-    If the company has a credit opening balance, apply it to the new invoice.
-    Creates a 'balance' payment and reduces the company's opening_balance in-place
-    so the client-level balance formula stays consistent.
-    """
-    co = db.execute(
-        "SELECT opening_balance FROM client_companies WHERE id=?", (company_id,)
-    ).fetchone()
-    if not co:
-        return
-    ob = float(co["opening_balance"] or 0)
-    if ob >= 0:
-        return  # no credit
-
-    credit = abs(ob)
-    inv = db.execute("SELECT total, amount_paid FROM invoices WHERE id=?", (invoice_id,)).fetchone()
-    if not inv:
-        return
-    remaining_invoice = float(inv["total"]) - float(inv["amount_paid"])
-    apply = min(credit, remaining_invoice)
-    if apply < 0.01:
-        return
-
-    # Create a 'balance' payment row + allocation for the applied amount
-    cur = db.execute(
-        """INSERT INTO payments
-               (client_id, invoice_id, company_id, amount, payment_date, method, notes)
-           VALUES (?, NULL, ?, ?, ?, 'balance', 'Auto-applied from credit balance')""",
-        (client_id, company_id, apply, issue_date),
-    )
-    db.execute(
-        "INSERT INTO payment_allocations (payment_id, invoice_id, amount) VALUES (?,?,?)",
-        (cur.lastrowid, invoice_id, apply),
-    )
-    # Reduce company OB so the credit isn't double-counted
-    new_ob = ob + apply  # ob is negative, so this moves toward 0
-    db.execute(
-        "UPDATE client_companies SET opening_balance=? WHERE id=?", (new_ob, company_id)
-    )
-    # Re-sync client-level opening_balance
-    row = db.execute(
-        "SELECT COALESCE(SUM(opening_balance), 0) AS s FROM client_companies WHERE client_id=?",
-        (client_id,),
-    ).fetchone()
-    db.execute(
-        "UPDATE clients SET opening_balance=? WHERE id=?", (row["s"], client_id)
-    )
-    _refresh_invoice_paid(db, invoice_id)
-
-
 def _item_name(db, pid, spid, fallback=""):
     """'Parent — Variant' for a sub-product, the product name otherwise."""
     row = db.execute(
@@ -382,12 +331,10 @@ def create_invoice(data, items):
         if not is_draft and (pid or spid):
             _move_stock(db, invoice_id, pid, spid, qty, "sale", f"Invoice {invoice_number}")
 
-    # Credit the client already has goes on an invoice that is out (a draft
-    # waits until it is issued).
+    # Money the client has paid that is on no invoice yet goes on one that is out
+    # (a draft waits until it is issued). The opening balance is not touched here:
+    # Recalculate spreads an opening credit over the oldest invoices.
     if not is_draft:
-        if company_id:
-            issue_date = data.get("issue_date", str(date.today()))
-            _apply_company_ob_credit(db, int(data["client_id"]), company_id, invoice_id, issue_date)
         apply_client_credit(db, int(data["client_id"]), invoice_id)
     db.commit()
     return invoice_id
@@ -457,8 +404,6 @@ def _issue(db, inv, invoice_id):
            WHERE id=?""",
         (number, invoice_id),
     )
-    if inv["company_id"]:
-        _apply_company_ob_credit(db, inv["client_id"], inv["company_id"], invoice_id, inv["issue_date"])
     apply_client_credit(db, inv["client_id"], invoice_id)
     _refresh_invoice_paid(db, invoice_id)
     db.commit()

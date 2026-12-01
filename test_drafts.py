@@ -258,13 +258,34 @@ check("more from the client" in cl.get(f"/invoices/{D3}").get_data(as_text=True)
 cl.post(f"/invoices/{D3}/status", data={"status": "issued"})
 check(inv(D3)["status"] == "paid" and inv(D3)["amount_paid"] == 600, "on issue the advance pays it: paid")
 
-# ── Company credit opening balance survives the request (was never committed) ─
+# ── Issuing never turns the opening credit into a payment ─────────────────────
+# The stored opening balance is what the client stood at when set up; invoices
+# and purchases since may have used it long ago. From 6 Nov to 1 Dec 2026 each
+# issue made it a dated 'balance' payment on the new invoice: unpaid invoices
+# showed paid (Balaji INV-0695) and the ledger's past balances moved.
 D4 = new_invoice("draft", {0: (B, 30)}, client=CLIENT2, company=COMPANY)
 cl.post(f"/invoices/{D4}/status", data={"status": "issued"})
-bal = one("SELECT amount FROM payments WHERE client_id=? AND method='balance'", CLIENT2)
-check(bal is not None and abs(bal["amount"] - 200) < 0.01, "company credit OB applied and committed on web issue")
-check(one("SELECT opening_balance FROM client_companies WHERE id=?", COMPANY)[0] == 0, "company OB used up")
-check(inv(D4)["status"] == "paid", "company credit + remaining advance pay it in full")
+D4b = new_invoice("issued", {0: (B, 5)}, client=CLIENT2, company=COMPANY)
+check(D4b is not None and one("SELECT COUNT(*) FROM payments WHERE client_id=? AND method='balance'",
+                              CLIENT2)[0] == 0,
+      "issuing a draft or saving an issued invoice makes no 'balance' payment")
+check(one("SELECT opening_balance FROM client_companies WHERE id=?", COMPANY)[0] == -200
+      and one("SELECT opening_balance FROM clients WHERE id=?", CLIENT2)[0] == -200,
+      "opening balance stays as entered")
+check(inv(D4)["status"] == "paid" and inv(D4)["amount_paid"] == 300,
+      "the advance still pays the issued draft")
+
+# ── Recalculate keeps the opening credit on an invoice that also has a payment ─
+with db() as c:
+    CLIENT4 = c.execute("INSERT INTO clients (name, opening_balance) VALUES ('Draft Credit+Pay Client', -100)"
+                        ).lastrowid
+X = new_invoice("issued", {0: (B, 30)}, client=CLIENT4)
+with flask_app.app_context():
+    payment_service.create_payment({"client_id": CLIENT4, "amount": 150, "payment_date": "2026-10-29",
+                                    "method": "cash"})
+    payment_service.recalculate_client_balance(CLIENT4)
+check(inv(X)["amount_paid"] == 250 and inv(X)["status"] == "partial",
+      "recalculate: payment 150 + opening credit 100 both count on the invoice (was 150)")
 
 # ── Opening-balance payments are never used as credit ─────────────────────────
 with db() as c:
