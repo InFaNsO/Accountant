@@ -921,14 +921,14 @@ def apply_stock_tally(tally_id: int) -> str:
 # ═════════════════════════════════════════════════════════════════════════════
 
 @mcp.tool()
-def list_palm_purchases() -> str:
+def list_palm_purchases() -> list | str:
     """List all palm purchases (instant warehouse stock-in records), most recent first.
     Each entry shows date, supplier, total qty added, and total cost."""
     return _call("GET", "palm-purchases")
 
 
 @mcp.tool()
-def get_palm_purchase(pp_id: int) -> str:
+def get_palm_purchase(pp_id: int) -> dict | str:
     """Get full details of a palm purchase including its line items (products, qty, unit cost)."""
     return _call("GET", f"palm-purchases/{pp_id}")
 
@@ -984,7 +984,7 @@ def get_product_stock_history(
     sub_product_id: int = None,
     bucket: str = None,
     limit: int = 100,
-) -> str:
+) -> dict | str:
     """
     Chronological stock movement history for a product (or sub-product).
     Returns current warehouse/production/transit levels + the most recent N movements.
