@@ -2464,7 +2464,7 @@ def list_tallies_api():
             "total_items": total,
             "pending_items": pending,
         })
-    return jsonify(out)
+    return jsonify({"result": out})
 
 
 @bp.route("/tallies/<int:tally_id>", methods=["GET"])
@@ -2503,7 +2503,7 @@ def get_tally_api(tally_id):
             })
         cat_list.append({"category_name": cat["category_name"], "groups": groups_out})
 
-    return jsonify({
+    return jsonify({"result": {
         "id": tally["id"],
         "name": tally["name"],
         "status": tally["status"],
@@ -2511,7 +2511,7 @@ def get_tally_api(tally_id):
         "created_at": tally["created_at"],
         "applied_at": tally["applied_at"],
         "categories": cat_list,
-    })
+    }})
 
 
 @bp.route("/tallies", methods=["POST"])
