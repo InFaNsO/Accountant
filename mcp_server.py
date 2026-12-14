@@ -866,7 +866,7 @@ def delete_dispatch(dispatch_id: int) -> str:
 # ═════════════════════════════════════════════════════════════════════════════
 
 @mcp.tool()
-def list_stock_tallies() -> str:
+def list_stock_tallies() -> list | str:
     """
     List all stock tallies (physical inventory counts).
     Returns id, name, status (draft/applied), created_at, total_items, pending_items.
@@ -875,7 +875,7 @@ def list_stock_tallies() -> str:
 
 
 @mcp.tool()
-def get_stock_tally_detail(tally_id: int) -> str:
+def get_stock_tally_detail(tally_id: int) -> dict | str:
     """
     Get full detail of a stock tally including all line items grouped by category.
     Each item shows: item_id, product/sub name, digital_qty (system stock),
